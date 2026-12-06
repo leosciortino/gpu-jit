@@ -5,28 +5,28 @@
 .type jit,@function
 jit:
   // kernarg pointer arrives in s[0:1]. Only lane zero writes memory.
-  s_mov_b64 exec, 1
-  s_load_dwordx4 s[4:7], s[0:1], 0
-  s_load_dwordx2 s[10:11], s[0:1], 16
-  s_load_dwordx2 s[14:15], s[0:1], 24
-  s_waitcnt 0
-  v_mov_b32 v0, s4
-  v_mov_b32 v1, s5
-  v_mov_b32 v2, s14
-  v_mov_b32 v3, s15
+  s_mov_b64 exec, 1 // set the wave mask, only lane 0 executes.
+  s_load_dwordx4 s[4:7], s[0:1], 0 // 4 * 32 = 128
+  s_load_dwordx2 s[10:11], s[0:1], 16 // 2 * 32 = 64
+  s_load_dwordx2 s[14:15], s[0:1], 24 // 2 * 32 = 64 , Total = 32 bytes = sizeof(args)
+  s_waitcnt 0                         // waits for all loads to complete
+  v_mov_b32 v0, s4                    // s4 and s5 is the executable code pointer (ptr is 64 bits)
+  v_mov_b32 v1, s5                    // (see above)
+  v_mov_b32 v2, s14                   // s14 is the add/xor instruction payload
+  v_mov_b32 v3, s15                   // s15 is the return instruction payload
   // Emit two actual instructions to executable memory.
-  global_store_dwordx2 v[0:1], v[2:3], off
+  global_store_dwordx2 v[0:1], v[2:3], off // writes the op, ret instruction to the 
   // On gfx942 this waits for stores to reach L2.
-  s_waitcnt 0
-  s_icache_inv
+  s_waitcnt 0 // wait for global store
+  s_icache_inv // invalidate instruction cache
   // The jump also flushes internal instruction buffers after the invalidate.
-  s_swappc_b64 s[8:9], s[4:5]
+  s_swappc_b64 s[8:9], s[4:5] 
   // Payload returned with the result in s12.
-  v_mov_b32 v0, s6
-  v_mov_b32 v1, s7
-  v_mov_b32 v2, s12
-  global_store_dword v[0:1], v2, off
-  s_waitcnt 0
+  v_mov_b32 v0, s6 // s6 and s7 hold the output pointer
+  v_mov_b32 v1, s7 // see above
+  v_mov_b32 v2, s12 // result of payload op
+  global_store_dword v[0:1], v2, off // store into output pointer
+  s_waitcnt 0 // wait for store to complete.
   s_endpgm
 .Lend:
 .size jit, .Lend-jit
